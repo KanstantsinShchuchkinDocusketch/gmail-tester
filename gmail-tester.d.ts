@@ -10,6 +10,7 @@ declare module "gmail-tester" {
     receiver: string;
     recipients: Array<string>;
     subject: string;
+    cc?: string;
     date: Date;
     body?: {
       html: string;
@@ -38,6 +39,8 @@ declare module "gmail-tester" {
     subject?: string;
     before?: Date;
     after?: Date;
+    label?: string;
+    include_attachments?: boolean;
   }
 
   export interface Credentials {

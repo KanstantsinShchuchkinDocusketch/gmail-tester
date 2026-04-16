@@ -52,7 +52,7 @@ The process should look like this:
 
 # How to get credentials.json?
 
-1.  Follow the instructions to [Create a client ID and client secret](https://developers.google.com/adwords/api/docs/guides/authentication#create_a_client_id_and_client_secret). Make sure to select `Desktop app` for the application type.
+1.  Follow the instructions to [Create a client ID and client secret](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid). Make sure to select `Desktop app` for the application type.
 2.  Once done, go to [https://console.cloud.google.com/apis/credentials?project=(project-name)&folder&organizationId](<https://console.cloud.google.com/apis/credentials?project=(project-name)&folder&organizationId>) and download the OAuth2 credentials file, as shown in the image below. Make sure to replace `(project-name)` with your project name.
 
     <p align="center">
@@ -65,6 +65,16 @@ The process should look like this:
     </p>
 
 3.  Make sure the [Gmail API is activated](https://console.developers.google.com/apis/library/gmail.googleapis.com) for your account.
+
+4.  **Configure OAuth consent screen:**
+    - Go to [OAuth consent screen](https://console.cloud.google.com/apis/credentials/consent)
+    - If your app is in **"Testing"** mode (not published), you must add the Gmail accounts you want to test as **Test users**
+    - Note: Refresh tokens for apps in testing mode expire after 7 days. To avoid this, publish your app (verification not required for personal use)
+
+5.  **Add authorized redirect URI:**
+    - Go to your OAuth 2.0 Client ID settings
+    - Under "Authorized redirect URIs", add `http://localhost:32019`
+    - If using a custom port, add `http://localhost:<your-port>` instead
 
 If everything is done right, the last output from the script should be:
 
