@@ -5,7 +5,7 @@ const fs = require("fs");
 const oauth2 = require("./libs/oauth2");
 
 // If modifying these scopes, delete token.json.
-const SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"];
+const SCOPES = ["https://mail.google.com/"];
 
 /**
  * Create an OAuth2 client with the given credentials, and then execute the
