@@ -7,10 +7,16 @@ const gmail = require("./gmail-tester");
     process.exit(1)
   }
   const port = process.argv[5] ? parseInt(process.argv[5], 10) : 32019;
+  const now = new Date();
+  const dayOfWeek = now.getDay();
+  const diffToMonday = (dayOfWeek + 6) % 7;
+  const startOfWeek = new Date(now);
+  startOfWeek.setDate(now.getDate() - diffToMonday);
+  startOfWeek.setHours(0, 0, 0, 0);
   await gmail.check_inbox(process.argv[2], process.argv[3], {
     subject: "",
     from: "",
     to: process.argv[4],
-    after: new Date().setHours(0, 0, 0, 0),
+    after: startOfWeek,
   }, port);
 })();
