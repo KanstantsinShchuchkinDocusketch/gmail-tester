@@ -6,9 +6,28 @@ const path = require('path');
 describe("Token-Store", () => {
 
   it('does not find token and throws error', () => {
-    spyOn(fs, 'readFileSync');
+    spyOn(fs, 'readFileSync').and.throwError(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
 
-    expect(() => tokenStore.get(null)).toThrow(new Error('No token found.'));
+    expect(() => tokenStore.get(null)).toThrowMatching(
+      (error) => error.message === 'No token found.' && error.code === 'TOKEN_NOT_FOUND'
+    );
+  });
+
+  it('throws a read error when the token file holds invalid JSON', () => {
+    spyOn(fs, 'readFileSync').and.returnValue('{"success": tr');
+
+    expect(() => tokenStore.get('myCustomToken.json')).toThrowMatching(
+      (error) => error.message.startsWith('Failed to read token from myCustomToken.json') && error.code !== 'TOKEN_NOT_FOUND'
+    );
+  });
+
+  it('throws a read error with the original cause when the token file is unreadable', () => {
+    const eacces = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    spyOn(fs, 'readFileSync').and.throwError(eacces);
+
+    expect(() => tokenStore.get('myCustomToken.json')).toThrowMatching(
+      (error) => error.message.startsWith('Failed to read token from myCustomToken.json') && error.code !== 'TOKEN_NOT_FOUND' && error.cause === eacces
+    );
   });
 
   it('gets token from default path in storage', () => {
