@@ -18,8 +18,8 @@
   "author": "Lev Gelfenbuim <lev@webtestingwithcypress.com>",
   "license": "MIT",
   "dependencies": {
-    "@googleapis/gmail": "^22.0.2",
-    "open": "^10.1.2"
+    "@googleapis/gmail": "^22.1.0",
+    "open": "^11.0.4"
   },
   "repository": {
     "type": "git",
@@ -30,7 +30,7 @@
   },
   "homepage": "https://github.com/levz0r/gmail-tester",
   "devDependencies": {
-    "jasmine": "^5.7.1"
+    "jasmine": "^7.0.0"
   },
   "engines": {
     "node": ">=22"
