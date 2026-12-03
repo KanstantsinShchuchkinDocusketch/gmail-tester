@@ -15,12 +15,14 @@ function get(token_path) {
   if (typeof token_path === 'object' && token_path !== null) {
     return token_path;
   }
+  const file = token_path || path.resolve(__dirname, TOKEN_PATH);
   try {
-    return JSON.parse(fs.readFileSync(
-      token_path || path.resolve(__dirname, TOKEN_PATH)
-    ).toString());
+    return JSON.parse(fs.readFileSync(file).toString());
   } catch (error) {
-    throw new Error("No token found.");
+    if (error.code === "ENOENT") {
+      throw Object.assign(new Error("No token found."), { code: "TOKEN_NOT_FOUND" });
+    }
+    throw new Error(`Failed to read token from ${file}: ${error.message}`, { cause: error });
   }
 }
 

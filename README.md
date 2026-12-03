@@ -48,9 +48,9 @@ node <node_modules>/gmail-tester/init.js <path-to-credentials.json> <path-to-tok
 
 The script opens your browser on Google's consent page (the link is also printed in the terminal). Select the account for `<target-email>` and grant permission to view your email messages. Google then redirects to `http://localhost:32019`, the script saves the token and exits. There is no code to copy and paste.
 
-If the script keeps waiting after you grant permission, the redirect didn't reach it. Check that `http://localhost:<port>` is an authorized redirect URI for your OAuth client, and run `init.js` on the same machine as the browser.
+If the script stops after 5 minutes with no OAuth redirect received, the redirect didn't reach it. Check that `http://localhost:<port>` is an authorized redirect URI for your OAuth client, and run `init.js` on the same machine as the browser.
 
-When it's done, the script prints:
+The script then checks the token with a Gmail API call, and warns if the signed-in account isn't `<target-email>`. If the stored token is invalid or revoked, delete the token file and run the script again. When it's done, the script prints:
 
 > [gmail] Token ready at <path-to-token.json>. You're all set!
 
@@ -77,14 +77,14 @@ When it's done, the script prints:
 `port`: Optional. Local port for the OAuth redirect if a new token is needed. Default: `32019`.<br>
 `options`: <br>
 
-- `from`: String. Filter on the email address of the receiver.
-- `to`: String. Filter on the email address of the sender.
+- `from`: String. Filter on the email address of the sender.
+- `to`: String. Filter on the email address of the receiver.
 - `subject`: String. Filter on the subject of the email.
 - `include_body`: boolean. Set to `true` to fetch decoded email bodies.
 - `include_attachments`: boolean. Set to `true` to fetch the base64-encoded email attachments.
 - `before`: Date. Filter messages received _before_ the specified date.
 - `after`: Date. Filter messages received _after_ the specified date.
-- `label`: String. The default label is 'INBOX', but can be changed to 'SPAM', 'TRASH' or a custom label. For a full list of built-in labels, see https://developers.google.com/gmail/api/guides/labels?hl=en
+- `label`: String. The default label is 'INBOX', but can be changed to 'SPAM', 'TRASH' or a custom label. For a full list of built-in labels, see https://developers.google.com/gmail/api/guides/labels?hl=en. The name is case-sensitive: an unknown label rejects with `Label not found: <label>`.
 
 **Returns:**
 A promise of an array of `email` objects (empty if nothing matches). It rejects if Gmail can't be reached or authorization fails. Before 1.5.0 it resolved to `undefined` in that case.<br>
@@ -114,20 +114,20 @@ _Some senders will send you `text/html` content, the others will send you `plain
 `port`: Optional. Local port for the OAuth redirect if a new token is needed. Default: `32019`.<br>
 `options`: <br>
 
-- `from`: String. Filter on the email address of the receiver.
-- `to`: String. Filter on the email address of the sender.
+- `from`: String. Filter on the email address of the sender.
+- `to`: String. Filter on the email address of the receiver.
 - `subject`: String. Filter on the subject of the email.
 - `include_body`: boolean. Set to `true` to fetch decoded email bodies.
 - `include_attachments`: boolean. Set to `true` to fetch the base64-encoded email attachments.
 - `before`: Date. Filter messages received _before_ the specified date.
 - `after`: Date. Filter messages received _after_ the specified date.
-- `wait_time_sec`: Integer. Interval between inbox checks (in seconds). _Default: 30 seconds_.
-- `max_wait_time_sec`: Integer. Maximum wait time (in seconds). When reached and the email was not found, the script exits. _Default: 30 seconds_.
-- `label`: String. The default label is 'INBOX', but can be changed to 'SPAM', 'TRASH' or a custom label. For a full list of built-in labels, see https://developers.google.com/gmail/api/guides/labels?hl=en
+- `wait_time_sec`: Number. Interval between inbox checks (in seconds). Must be greater than 0. _Default: 30 seconds_.
+- `max_wait_time_sec`: Number. Maximum wait time (in seconds), measured on the clock from the first check, so time spent calling Gmail counts too. The last check happens at this deadline; if the email still isn't there, the promise resolves `null`. _Default: 30 seconds_.
+- `label`: String. The default label is 'INBOX', but can be changed to 'SPAM', 'TRASH' or a custom label. For a full list of built-in labels, see https://developers.google.com/gmail/api/guides/labels?hl=en. The name is case-sensitive: an unknown label rejects with `Label not found: <label>`.
 
 
 **Returns:**
-An array of `email` objects with the following fields:<br>
+A promise of an array of `email` objects, or `null` if no matching email arrived before `max_wait_time_sec`. It rejects on invalid options or if Gmail can't be reached or authorization fails. The `email` objects have the following fields:<br>
 
 ```javascript
 [

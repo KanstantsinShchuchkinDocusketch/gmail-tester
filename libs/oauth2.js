@@ -18,7 +18,8 @@ const fs = require("fs");
 const path = require("path");
 const http = require("http");
 const url = require("url");
-const open = require("open");
+
+const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
 
 /**
  * To use OAuth2 authentication, we need access to a CLIENT_ID, CLIENT_SECRET, AND REDIRECT_URI.  To get these credentials for your application, visit https://console.cloud.google.com/apis/credentials.
@@ -39,6 +40,7 @@ async function authenticate(oauth2Client, scopes, tokensFile, port = 32019) {
     const state = crypto.randomBytes(32).toString("hex");
     const authorizeUrl = oauth2Client.generateAuthUrl({
       access_type: "offline",
+      prompt: "consent",
       scope: scopes.join(" "),
       redirect_uri: redirectUri,
       state
@@ -76,13 +78,26 @@ async function authenticate(oauth2Client, scopes, tokensFile, port = 32019) {
       // Loopback only: don't expose the callback to the network
       .listen(port, "localhost", () => {
         // open the browser to the authorize url to start the workflow
-        open.default(authorizeUrl, { wait: false }).then(cp => cp.unref());
+        import("open")
+          .then(({ default: open }) => open(authorizeUrl, { wait: false }))
+          .then(cp => cp.unref())
+          .catch(err => {
+            console.error(`Could not open the browser (${err.message}). Open the URL printed above manually.`);
+          });
       });
-    server.on("error", reject);
+    server.on("error", err => {
+      clearTimeout(timer);
+      reject(err);
+    });
     const closeServer = () => {
+      clearTimeout(timer);
       server.close();
       server.closeAllConnections();
     };
+    const timer = setTimeout(() => {
+      closeServer();
+      reject(new Error(`No OAuth redirect was received on ${redirectUri} within 5 minutes.`));
+    }, AUTH_TIMEOUT_MS);
   });
 }
 

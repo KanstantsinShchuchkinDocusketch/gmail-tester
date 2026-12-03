@@ -63,7 +63,7 @@ declare module "gmail-tester" {
     token: string | Record<string, unknown>,
     options: CheckInboxOptions,
     port?: number
-  ): Promise<Email[]>;
+  ): Promise<Email[] | null>;
 
   export function get_messages(
     credentials: string | Credentials,

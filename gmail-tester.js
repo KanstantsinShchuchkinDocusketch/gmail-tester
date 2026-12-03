@@ -13,24 +13,65 @@ function _get_header(name, headers) {
   return found && found.value;
 }
 
+function _split_addresses(value) {
+  if (!value) {
+    return [];
+  }
+  const addresses = [];
+  let current = "";
+  let in_quotes = false;
+  let in_angle = false;
+  let escaped = false;
+  for (const char of value) {
+    if (escaped) {
+      escaped = false;
+    } else if (char === "\\" && in_quotes) {
+      escaped = true;
+    } else if (char === "\"" && !in_angle) {
+      in_quotes = !in_quotes;
+    } else if (char === "<" && !in_quotes) {
+      in_angle = true;
+    } else if (char === ">" && !in_quotes) {
+      in_angle = false;
+    } else if (char === "," && !in_quotes && !in_angle) {
+      addresses.push(current);
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  addresses.push(current);
+  return addresses.map(address => address.trim()).filter(Boolean);
+}
+
+function _to_epoch(name, value) {
+  const date = new Date(value);
+  if (isNaN(date.getTime())) {
+    throw new TypeError(
+      `[gmail-tester] Invalid "${name}" option: expected a valid date, got ${value}`
+    );
+  }
+  return Math.round(date.getTime() / 1000);
+}
+
 function _init_query(options) {
   const { to, from, subject, before, after } = options;
   let query = "";
   if (to) {
-    query += `to:"${to}" `;
+    query += `to:"${String(to).replace(/"/g, "")}" `;
   }
   if (from) {
-    query += `from:"${from}" `;
+    query += `from:"${String(from).replace(/"/g, "")}" `;
   }
   if (subject) {
-    query += `subject:(${subject}) `;
+    query += `subject:(${String(subject).replace(/[()]/g, " ")}) `;
   }
   if (after) {
-    const after_epoch = Math.round(new Date(after).getTime() / 1000);
+    const after_epoch = _to_epoch("after", after);
     query += `after:${after_epoch} `;
   }
   if (before) {
-    const before_epoch = Math.round(new Date(before).getTime() / 1000);
+    const before_epoch = _to_epoch("before", before);
     query += `before:${before_epoch} `;
   }
   query = query.trim();
@@ -50,10 +91,12 @@ async function _get_recent_email(credentials, token, options = {}, port = 32019)
   );
   for (const gmail_email of gmail_emails) {
     const email = {
-      from: _get_header("From", gmail_email.payload.headers),
-      subject: _get_header("Subject", gmail_email.payload.headers),
-      receiver: _get_header("Delivered-To", gmail_email.payload.headers),
-      recipients: _get_header("To", gmail_email.payload.headers).split(", "),
+      from: _get_header("From", gmail_email.payload.headers) || "",
+      subject: _get_header("Subject", gmail_email.payload.headers) || "",
+      receiver: _get_header("Delivered-To", gmail_email.payload.headers) || "",
+      recipients: _split_addresses(
+        _get_header("To", gmail_email.payload.headers)
+      ),
       cc: _get_header("Cc", gmail_email.payload.headers),
       date: new Date(+gmail_email["internalDate"])
     };
@@ -74,7 +117,7 @@ async function _get_recent_email(credentials, token, options = {}, port = 32019)
             break;
         }
       } else {
-        let parts = [...gmail_email.payload.parts];
+        let parts = [...(gmail_email.payload.parts || [])];
         while (parts.length) {
           let part = parts.shift();
 
@@ -120,9 +163,8 @@ async function __check_inbox(credentials, token, options = {}, port = 32019) {
     console.log(
       `[gmail] Checking for message from '${from}', to: ${to}, contains '${subject}' in subject...`
     );
-    let found_emails = null;
-    let done_waiting_time = 0;
-    do {
+    const deadline = Date.now() + max_wait_time_sec * 1000;
+    for (;;) {
       const emails = await _get_recent_email(
         credentials,
         token,
@@ -131,20 +173,19 @@ async function __check_inbox(credentials, token, options = {}, port = 32019) {
       );
       if (emails.length > 0) {
         console.log(`[gmail] Found!`);
-        found_emails = emails;
-        break;
+        return emails;
       }
-      console.log(
-        `[gmail] Message not found. Waiting ${wait_time_sec} seconds...`
-      );
-      done_waiting_time += wait_time_sec;
-      if (done_waiting_time >= max_wait_time_sec) {
+      const remaining_ms = deadline - Date.now();
+      if (remaining_ms <= 0) {
         console.log("[gmail] Maximum waiting time exceeded!");
-        break;
+        return null;
       }
-      await new Promise(resolve => setTimeout(resolve, wait_time_sec * 1000));
-    } while (!found_emails);
-    return found_emails;
+      const delay_ms = Math.min(wait_time_sec * 1000, remaining_ms);
+      console.log(
+        `[gmail] Message not found. Waiting ${delay_ms / 1000} seconds...`
+      );
+      await new Promise(resolve => setTimeout(resolve, delay_ms));
+    }
   } catch (err) {
     console.log("[gmail] Error:", err);
     throw err;
@@ -158,33 +199,47 @@ async function __check_inbox(credentials, token, options = {}, port = 32019) {
  * @param {string | Object} token - Path to token json file or token Object.
  * @param {CheckInboxOptions} [options]
  * @param {boolean} [options.include_body] - Set to `true` to fetch decoded email bodies.
- * @param {string} [options.from] - Filter on the email address of the receiver.
- * @param {string} [options.to] - Filter on the email address of the sender.
+ * @param {string} [options.from] - Filter on the email address of the sender.
+ * @param {string} [options.to] - Filter on the email address of the receiver.
  * @param {string} [options.subject] - Filter on the subject of the email.
- * @param {Date} [options.before] - Date. Filter messages received _after_ the specified date.
- * @param {Date} [options.after] - Date. Filter messages received _before_ the specified date.
+ * @param {Date} [options.before] - Date. Filter messages received _before_ the specified date.
+ * @param {Date} [options.after] - Date. Filter messages received _after_ the specified date.
  * @param {number} [options.wait_time_sec] - Interval between inbox checks (in seconds). Default: 30 seconds.
- * @param {number} [options.max_wait_time_sec] - Maximum wait time (in seconds). When reached and the email was not found, the script exits. Default: 30 seconds.
+ * @param {number} [options.max_wait_time_sec] - Maximum wait time (in seconds). When reached and the email was not found, resolves to `null`; the last check happens at the deadline. Default: 30 seconds.
  * @param {string} [options.label] - String. The default label is 'INBOX', but can be changed to 'SPAM', 'TRASH' or a custom label. For a full list of built-in labels, see https://developers.google.com/gmail/api/guides/labels?hl=en
  * @param {number} [port] - Optional port option, in case the default port (32019) is unavailable.
+ * @returns {Promise<Object[]|null>} Found emails, or `null` when nothing was found before the deadline.
  */
 async function check_inbox(credentials, token, options = {}, port = 32019) {
   if (typeof options !== "object") {
-    console.error(
+    throw new TypeError(
       "[gmail-tester] This functionality is obsolete! Please pass all params of check_inbox() in options object."
     );
-    process.exit(1);
   }
   // Fill in any option the caller left out; a missing wait_time_sec/max_wait_time_sec used to poll forever (#127)
   const defined_options = Object.fromEntries(
     Object.entries(options || {}).filter(([, value]) => value !== undefined)
   );
-  return __check_inbox(
-    credentials,
-    token,
-    { ...CHECK_INBOX_DEFAULTS, ...defined_options },
-    port
-  );
+  const merged_options = { ...CHECK_INBOX_DEFAULTS, ...defined_options };
+  merged_options.wait_time_sec = Number(merged_options.wait_time_sec);
+  merged_options.max_wait_time_sec = Number(merged_options.max_wait_time_sec);
+  if (
+    !Number.isFinite(merged_options.wait_time_sec) ||
+    merged_options.wait_time_sec <= 0
+  ) {
+    throw new TypeError(
+      `[gmail-tester] Invalid "wait_time_sec" option: expected a number greater than 0, got ${defined_options.wait_time_sec}`
+    );
+  }
+  if (
+    !Number.isFinite(merged_options.max_wait_time_sec) ||
+    merged_options.max_wait_time_sec < 0
+  ) {
+    throw new TypeError(
+      `[gmail-tester] Invalid "max_wait_time_sec" option: expected a number of at least 0, got ${defined_options.max_wait_time_sec}`
+    );
+  }
+  return __check_inbox(credentials, token, merged_options, port);
 }
 
 /**
@@ -194,11 +249,11 @@ async function check_inbox(credentials, token, options = {}, port = 32019) {
  * @param {string | Object} token - Path to token json file or token Object.
  * @param {GetMessagesOptions} options
  * @param {boolean} options.include_body - Return message body string.
- * @param {string} options.from - Filter on the email address of the receiver.
- * @param {string} options.to - Filter on the email address of the sender.
+ * @param {string} options.from - Filter on the email address of the sender.
+ * @param {string} options.to - Filter on the email address of the receiver.
  * @param {string} options.subject - Filter on the subject of the email.
- * @param {Object} options.before - Date. Filter messages received _after_ the specified date.
- * @param {Object} options.after - Date. Filter messages received _before_ the specified date.
+ * @param {Object} options.before - Date. Filter messages received _before_ the specified date.
+ * @param {Object} options.after - Date. Filter messages received _after_ the specified date.
  * @param {number} [port] - Optional port option, in case the default port (32019) is unavailable. 
  */
 async function get_messages(credentials, token, options, port = 32019) {

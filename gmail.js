@@ -6,6 +6,7 @@ const oauth2 = require("./libs/oauth2");
 
 // If modifying these scopes, delete token.json.
 const SCOPES = ["https://mail.google.com/"];
+const MAX_CONCURRENT_REQUESTS = 10;
 
 /**
  * Create an OAuth2 client with the given credentials, and then execute the
@@ -25,18 +26,19 @@ async function authorize(credentials, token, port = 32019) {
     redirect_uris[0]
   );
   // Check if we have previously stored a token.
+  let tokenObject;
   try {
-    oAuth2Client.setCredentials(_get_token_object(token));
-    return oAuth2Client;
+    tokenObject = _get_token_object(token);
   } catch (error) {
-    const newOAuth2Client = await get_new_token(oAuth2Client, token, port);
-    if (token instanceof Object) {
-      tokenStore.store(newOAuth2Client.credentials);
-    } else {
-      tokenStore.store(newOAuth2Client.credentials, token);
+    if (error.code !== "TOKEN_NOT_FOUND") {
+      throw error;
     }
+    const newOAuth2Client = await get_new_token(oAuth2Client, token, port);
+    tokenStore.store(newOAuth2Client.credentials, token);
     return newOAuth2Client;
   }
+  oAuth2Client.setCredentials(tokenObject);
+  return oAuth2Client;
 }
 
 /**
@@ -89,48 +91,19 @@ async function list_labels(gmail, oauth2Client) {
  * @param  {String} query String used to filter the Messages listed.
  */
 async function list_messages(gmail, oauth2Client, query, labelIds) {
-  const messages = await new Promise((resolve, reject) => {
-    gmail.users.messages.list(
-      {
-        userId: "me",
-        q: query,
-        auth: oauth2Client,
-        labelIds: labelIds
-      },
-      async function (err, res) {
-        if (err) {
-          reject(err);
-        } else {
-          let result = res.data.messages || [];
-          let { nextPageToken } = res.data;
-          while (nextPageToken) {
-            const resp = await new Promise((resolve, reject) => {
-              gmail.users.messages.list(
-                {
-                  userId: "me",
-                  q: query,
-                  auth: oauth2Client,
-                  labelIds: labelIds,
-                  pageToken: nextPageToken
-                },
-                function (err, res) {
-                  if (err) {
-                    reject(err);
-                  } else {
-                    resolve(res);
-                  }
-                }
-              );
-            });
-            result = result.concat(resp.data.messages || []);
-            nextPageToken = resp.data.nextPageToken;
-          }
-          resolve(result);
-        }
-      }
-    );
-  });
-  let result = messages || [];
+  let result = [];
+  let pageToken;
+  do {
+    const res = await gmail.users.messages.list({
+      userId: "me",
+      q: query,
+      auth: oauth2Client,
+      labelIds: labelIds,
+      pageToken
+    });
+    result = result.concat(res.data.messages || []);
+    pageToken = res.data.nextPageToken;
+  } while (pageToken);
   return result;
 }
 
@@ -145,37 +118,33 @@ async function get_recent_email(oauth2Client, query = "", label = "INBOX") {
   try {
     const gmail_client = _gmail_client(oauth2Client);
     const labels = await list_labels(gmail_client, oauth2Client);
-    const inbox_label_id = [labels.find(l => l.name === label).id];
+    const found_label = labels.find(l => l.name === label);
+    if (!found_label) {
+      throw new Error(`Label not found: ${label}`);
+    }
+    const inbox_label_id = [found_label.id];
     const messages = await list_messages(
       gmail_client,
       oauth2Client,
       query,
       inbox_label_id
     );
-    let promises = [];
-    for (let message of messages) {
-      promises.push(
-        new Promise((resolve, reject) => {
-          gmail_client.users.messages.get(
-            {
-              auth: oauth2Client,
-              userId: "me",
-              id: message.id,
-              format: "full"
-            },
-            function (err, res) {
-              if (err) {
-                reject(err);
-              } else {
-                resolve(res);
-              }
-            }
-          );
-        })
+    const results = [];
+    for (let i = 0; i < messages.length; i += MAX_CONCURRENT_REQUESTS) {
+      const chunk = messages.slice(i, i + MAX_CONCURRENT_REQUESTS);
+      const responses = await Promise.all(
+        chunk.map(message =>
+          gmail_client.users.messages.get({
+            auth: oauth2Client,
+            userId: "me",
+            id: message.id,
+            format: "full"
+          })
+        )
       );
+      results.push(...responses.map(r => r.data));
     }
-    const results = await Promise.all(promises);
-    return results.map(r => r.data);
+    return results;
   } catch (error) {
     console.log("Error when getting recent emails: " + error);
     throw error;
@@ -190,7 +159,7 @@ async function get_recent_email(oauth2Client, query = "", label = "INBOX") {
  * @return {Promise<Awaited<{ data: base64Data, filename: string, mimeType: string }[]>>}
  */
 async function get_email_attachments(oauth2Client, gmail_email) {
-  const parts = gmail_email.payload.parts || [];
+  const parts = _get_parts(gmail_email.payload);
   const attachment_infos = parts
     .filter(part => part.body.size && part.body.attachmentId)
     .map(({ body, filename, mimeType }) => ({
@@ -212,6 +181,10 @@ async function get_email_attachments(oauth2Client, gmail_email) {
       return { data: base64Data, filename, mimeType };
     })
   );
+}
+
+function _get_parts(part) {
+  return [part, ...(part.parts || []).flatMap(_get_parts)];
 }
 
 function _gmail_client(oAuth2Client) {
