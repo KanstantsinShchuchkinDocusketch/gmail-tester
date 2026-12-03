@@ -1,6 +1,6 @@
 {
   "name": "gmail-tester",
-  "version": "1.4.0",
+  "version": "2.1.0",
   "description": "A simple NodeJS gmail client which checks the inbox for specific message existence",
   "main": "gmail-tester.js",
   "types": "gmail-tester.d.ts",
@@ -18,13 +18,12 @@
   "author": "Lev Gelfenbuim <lev@webtestingwithcypress.com>",
   "license": "MIT",
   "dependencies": {
-    "googleapis": "^173.0.0",
-    "open": "^10.1.2",
-    "server-destroy": "^1.0.1"
+    "@googleapis/gmail": "^22.0.2",
+    "open": "^10.1.2"
   },
   "repository": {
     "type": "git",
-    "url": "git+github.com:levz0r/gmail-tester.git"
+    "url": "git+https://github.com/levz0r/gmail-tester.git"
   },
   "bugs": {
     "url": "https://github.com/levz0r/gmail-tester/issues"
@@ -32,5 +31,8 @@
   "homepage": "https://github.com/levz0r/gmail-tester",
   "devDependencies": {
     "jasmine": "^5.7.1"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
