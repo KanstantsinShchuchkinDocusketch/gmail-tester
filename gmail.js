@@ -122,7 +122,7 @@ async function list_messages(gmail, oauth2Client, query, labelIds) {
                 }
               );
             });
-            result = result.concat(resp.data.messages);
+            result = result.concat(resp.data.messages || []);
             nextPageToken = resp.data.nextPageToken;
           }
           resolve(result);

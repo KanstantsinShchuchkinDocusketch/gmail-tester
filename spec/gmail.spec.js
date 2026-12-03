@@ -97,4 +97,30 @@ describe('Gmail', () => {
     );
   });
 
+  // Gmail can return a page with a nextPageToken but no messages
+  it('get_recent_email skips result pages that have no messages', async () => {
+    const pages = {
+      first: { messages: [{ id: 'a' }], nextPageToken: 'p2' },
+      p2: { nextPageToken: 'p3' },
+      p3: { messages: [{ id: 'b' }] }
+    };
+    const client = {
+      users: {
+        labels: {
+          list: (params, cb) => cb(null, { data: { labels: [{ name: 'INBOX', id: 'INBOX' }] } })
+        },
+        messages: {
+          list: (params, cb) => cb(null, { data: pages[params.pageToken || 'first'] }),
+          get: (params, cb) => cb(null, { data: { id: params.id } })
+        }
+      }
+    };
+    spyOn(google, 'gmail').and.returnValue(client);
+    spyOn(console, 'log');
+
+    const emails = await gmail.get_recent_email({}, '');
+
+    expect(emails).toEqual([{ id: 'a' }, { id: 'b' }]);
+  });
+
 });
